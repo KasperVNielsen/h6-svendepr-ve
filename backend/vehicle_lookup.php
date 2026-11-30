@@ -1,13 +1,13 @@
 
 <?php
 /**
- * php backend/tests/test-vehicle-lookup.php AS87640
+ * php backend/vehicle-lookup.php AS87640
  *
- * php backend/tests/test-vehicle-lookup.php VF7X1REVF72378327
+ * php backend/vehicle-lookup.php VF7X1REVF72378327
  *
- * php backend/tests/test-vehicle-lookup.php AS87640 VF7X1REVF72378327
+ * php backend/vehicle-lookup.php AS87640 VF7X1REVF72378327
  * 
- * php backend/tests/test-vehicle-lookup.php AS87640 --save
+ * php backend/vehicle-lookup.php AS87640 --save
  */
 
 if (PHP_SAPI !== 'cli') {
