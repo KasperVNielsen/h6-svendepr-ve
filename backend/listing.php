@@ -17,6 +17,72 @@ function getListings($limit = 30){
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
+function searchListings($search = '', $fuelType = '', $page = 1, $limit = 12) {
+    global $pdo;
+
+    $search = trim((string)$search);
+    $fuelType = trim((string)$fuelType);
+    $page = max(1, (int)$page);
+    $limit = max(1, min(48, (int)$limit));
+
+    $conditions = ["cl.status = 'aktiv'", 'cl.is_active = 1'];
+    $parameters = [];
+
+    if ($search !== '') {
+        $conditions[] = '(b.name LIKE :search OR m.name LIKE :search_model OR cl.title LIKE :search_title)';
+        $searchValue = '%' . $search . '%';
+        $parameters['search'] = $searchValue;
+        $parameters['search_model'] = $searchValue;
+        $parameters['search_title'] = $searchValue;
+    }
+
+    if ($fuelType !== '') {
+        $conditions[] = 'cl.fuel_type = :fuel_type';
+        $parameters['fuel_type'] = $fuelType;
+    }
+
+    $whereSql = implode(' AND ', $conditions);
+
+    $countStatement = $pdo->prepare("
+        SELECT COUNT(*)
+        FROM car_listings cl
+        JOIN brands b ON b.id = cl.brand_id
+        JOIN models m ON m.id = cl.model_id
+        WHERE $whereSql
+    ");
+    $countStatement->execute($parameters);
+    $total = (int)$countStatement->fetchColumn();
+
+    $totalPages = max(1, (int)ceil($total / $limit));
+    $page = min($page, $totalPages);
+    $offset = ($page - 1) * $limit;
+
+    $listingStatement = $pdo->prepare("
+        SELECT cl.*, b.name AS brand_name, m.name AS model_name
+        FROM car_listings cl
+        JOIN brands b ON b.id = cl.brand_id
+        JOIN models m ON m.id = cl.model_id
+        WHERE $whereSql
+        ORDER BY cl.created_at DESC
+        LIMIT :limit OFFSET :offset
+    ");
+
+    foreach ($parameters as $name => $value) {
+        $listingStatement->bindValue(':' . $name, $value, PDO::PARAM_STR);
+    }
+    $listingStatement->bindValue(':limit', $limit, PDO::PARAM_INT);
+    $listingStatement->bindValue(':offset', $offset, PDO::PARAM_INT);
+    $listingStatement->execute();
+
+    return [
+        'listings' => $listingStatement->fetchAll(PDO::FETCH_ASSOC),
+        'total' => $total,
+        'page' => $page,
+        'total_pages' => $totalPages,
+        'limit' => $limit,
+    ];
+}
+
 function getCarInfo(int $listingId)
 {
     global $pdo;
@@ -81,30 +147,40 @@ function getCarInfo(int $listingId)
     }
 }
 
-// identifies which company a user is allowed to create listings for, whether they own the company or work there with the appropriate permission.
-function findSeller($userId) {
+function findSeller($userId, $companyId = null, $permission = 'can_create_listings') {
     global $pdo;
 
-    $stmt = $pdo->prepare("SELECT id FROM companies WHERE owner_user_id = ? AND is_active = 1");
-    $stmt->execute([$userId]);
-    $company = $stmt->fetch(PDO::FETCH_ASSOC);
+    $userId = (int)$userId;
+    $companyId = $companyId !== null ? (int)$companyId : null;
 
-    if ($company) {
-        return ['user_id' => $userId, 'company_id' => $company['id']];
+    if ($companyId === null) {
+        return ['user_id' => $userId, 'company_id' => null];
+    }
+
+    $allowedPermissions = ['can_create_listings', 'can_edit_listings'];
+    if (!in_array($permission, $allowedPermissions, true)) {
+        return null;
     }
 
     $stmt = $pdo->prepare("
-        SELECT company_id FROM company_employees 
-        WHERE user_id = ? AND is_active = 1 AND can_create_listings = 1
+        SELECT c.id
+        FROM companies c
+        LEFT JOIN company_employees ce
+          ON ce.company_id = c.id
+         AND ce.user_id = ?
+         AND ce.is_active = 1
+        WHERE c.id = ?
+          AND c.is_active = 1
+          AND c.deleted_at IS NULL
+          AND (c.owner_user_id = ? OR ce.$permission = 1)
         LIMIT 1
     ");
-    $stmt->execute([$userId]);
-    $emp = $stmt->fetch(PDO::FETCH_ASSOC);
+    $stmt->execute([$userId, $companyId, $userId]);
+    $allowedCompanyId = $stmt->fetchColumn();
 
-    return [
-        'user_id'    => $userId,
-        'company_id' => $emp ? $emp['company_id'] : null
-    ];
+    return $allowedCompanyId
+        ? ['user_id' => $userId, 'company_id' => (int)$allowedCompanyId]
+        : null;
 }
 
 function sanitizeListingInput() {
@@ -253,7 +329,50 @@ function createMobileImage($sourcePath, $targetPath, $maxWidth = 640) {
     return $result;
 }
 
+function setListingMainImage($listingId, $imageId = null) {
+    global $pdo;
 
+    $listingId = (int)$listingId;
+    $imageId = $imageId !== null ? (int)$imageId : null;
+    $selectedImage = null;
+
+    if ($imageId !== null && $imageId > 0) {
+        $stmt = $pdo->prepare("
+            SELECT id, filename
+            FROM car_images
+            WHERE id = ? AND listing_id = ?
+            LIMIT 1
+        ");
+        $stmt->execute([$imageId, $listingId]);
+        $selectedImage = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    if ($selectedImage === null) {
+        $stmt = $pdo->prepare("
+            SELECT id, filename
+            FROM car_images
+            WHERE listing_id = ?
+            ORDER BY is_main DESC, sort_order ASC, id ASC
+            LIMIT 1
+        ");
+        $stmt->execute([$listingId]);
+        $selectedImage = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
+    $pdo->prepare('UPDATE car_images SET is_main = 0 WHERE listing_id = ?')
+        ->execute([$listingId]);
+
+    if ($selectedImage === null) {
+        $pdo->prepare("UPDATE car_listings SET main_image = '' WHERE id = ?")
+            ->execute([$listingId]);
+        return;
+    }
+
+    $pdo->prepare('UPDATE car_images SET is_main = 1 WHERE id = ? AND listing_id = ?')
+        ->execute([(int)$selectedImage['id'], $listingId]);
+    $pdo->prepare('UPDATE car_listings SET main_image = ? WHERE id = ?')
+        ->execute([$selectedImage['filename'], $listingId]);
+}
 
 function createListing() {
     global $pdo;
@@ -262,7 +381,14 @@ function createListing() {
 
     $userId = $_SESSION['user_id'];
 
-    $seller = findSeller($userId);
+    $sellerType = ($_POST['seller_type'] ?? 'private') === 'company' ? 'company' : 'private';
+    $companyId = $sellerType === 'company' ? (int)($_POST['company_id'] ?? 0) : null;
+    $seller = findSeller($userId, $companyId);
+
+    if ($seller === null) {
+        return "Du har ikke tilladelse til at oprette annoncer for virksomheden.";
+    }
+
     $sellerUserId = $seller['user_id'];
     $sellerCompanyId = $seller['company_id'];
 
@@ -449,8 +575,7 @@ function createListing() {
                 mkdir($uploadDir, 0755, true);
             }
 
-            $mainImageSet = false;
-            $mainImagePath = null;
+            $uploadedImageIds = [];
 
             foreach ($_FILES['images']['tmp_name'] as $index => $tmpName) {
 
@@ -481,14 +606,6 @@ function createListing() {
 
                    createMobileImage($targetPath, $mobileTarget, 640);
 
-                    $isMain = 0;
-
-                    if (!$mainImageSet) {
-                        $mainImageSet = true;
-                        $isMain = 1;
-                        $mainImagePath = $dbPath;
-                    }
-
                     $imgStmt = $pdo->prepare("
                         INSERT INTO car_images (
                             listing_id, filename, original_name,
@@ -504,20 +621,21 @@ function createListing() {
                         $_FILES['images']['size'][$index],
                         $mime,
                         $index,
-                        $isMain
+                        0
                     ]);
+                    $uploadedImageIds[(int)$index] = (int)$pdo->lastInsertId();
                 }
             }
 
-            if ($mainImagePath) {
-                $upd = $pdo->prepare("
-                    UPDATE car_listings
-                    SET main_image = ?
-                    WHERE id = ?
-                ");
-
-                $upd->execute([$mainImagePath, $listingId]);
-            }
+            $requestedMainIndex = filter_var(
+                $_POST['main_image_index'] ?? null,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 0]]
+            );
+            $requestedMainId = $requestedMainIndex !== false
+                ? ($uploadedImageIds[$requestedMainIndex] ?? null)
+                : null;
+            setListingMainImage($listingId, $requestedMainId);
         }
 
         if (!empty($_POST['equipment']) && is_array($_POST['equipment'])) {
@@ -553,7 +671,6 @@ function createListing() {
 }
 
 
-
 function editListing($listingId) {
     global $pdo;
 
@@ -566,11 +683,6 @@ function editListing($listingId) {
         return "Ugyldig forespørgsel.";
     }
 
-    //  find seller
-    $seller = findSeller($_SESSION['user_id']);
-    $sellerUserId    = $seller['user_id'];
-    $sellerCompanyId = $seller['company_id'];
-
     // check if the listing belongs to the user
     $stmt = $pdo->prepare("SELECT * FROM car_listings WHERE id = ?");
     $stmt->execute([$listingId]);
@@ -580,8 +692,12 @@ function editListing($listingId) {
         return "Annoncen blev ikke fundet.";
     }
 
-    $ownsAsUser    = ($listing['seller_user_id'] == $sellerUserId);
-    $ownsAsCompany = ($sellerCompanyId !== null && $listing['seller_company_id'] == $sellerCompanyId);
+    $ownsAsUser = $listing['seller_company_id'] === null
+        && (int)$listing['seller_user_id'] === $userId;
+    $companySeller = $listing['seller_company_id'] !== null
+        ? findSeller($userId, (int)$listing['seller_company_id'], 'can_edit_listings')
+        : null;
+    $ownsAsCompany = $companySeller !== null;
 
     if (!$ownsAsUser && !$ownsAsCompany) {
         return "Du har ikke tilladelse til at redigere denne annonce.";
@@ -649,28 +765,12 @@ function editListing($listingId) {
                     unlink($fullPath);
                 }
 
-                //if the main picture got deleted insert a new one
-                if ($img['is_main']) {
-                    $next = $pdo->prepare("
-                        SELECT id, filename FROM car_images 
-                        WHERE listing_id = ? 
-                        ORDER BY sort_order ASC LIMIT 1
-                    ");
-                    $next->execute([$listingId]);
-                    if ($newMain = $next->fetch(PDO::FETCH_ASSOC)) {
-                        $pdo->prepare("UPDATE car_images SET is_main = 1 WHERE id = ?")->execute([$newMain['id']]);
-                        $pdo->prepare("UPDATE car_listings SET main_image = ? WHERE id = ?")
-                            ->execute([$newMain['filename'], $listingId]);
-                    } else {
-                        $pdo->prepare("UPDATE car_listings SET main_image = '' WHERE id = ?")->execute([$listingId]);
-                    }
-                }
             }
         }
 
         // add pictures
+        $newImageIds = [];
         if (!empty($_FILES['images']['name'][0])) {
-            $mainImageSet = ($listing['main_image'] !== ''); 
             $sortStmt = $pdo->prepare("SELECT COALESCE(MAX(sort_order), -1) AS max_sort FROM car_images WHERE listing_id = ?");
             $sortStmt->execute([$listingId]);
             $nextSort = (int)$sortStmt->fetch(PDO::FETCH_ASSOC)['max_sort'] + 1;
@@ -692,26 +792,30 @@ function editListing($listingId) {
                 $dbPath = uploadCarImage($listingId, $file);
 
                 if ($dbPath) {
-                    $isMain = 0;
-                    if (!$mainImageSet) {
-                        $mainImageSet = true;
-                        $isMain = 1;
-                        $pdo->prepare("UPDATE car_listings SET main_image = ? WHERE id = ?")
-                            ->execute([$dbPath, $listingId]);
-                    }
-
                     $imgStmt = $pdo->prepare("
                         INSERT INTO car_images (listing_id, filename, original_name, file_size, mime_type, sort_order, is_main)
                         VALUES (?, ?, ?, ?, ?, ?, ?)
                     ");
                     $imgStmt->execute([
                         $listingId, $dbPath, basename($file['name']),
-                        $file['size'], $mime, $nextSort, $isMain
+                        $file['size'], $mime, $nextSort, 0
                     ]);
+                    $newImageIds[(int)$index] = (int)$pdo->lastInsertId();
                     $nextSort++;
                 }
             }
         }
+
+        $mainImageChoice = (string)($_POST['main_image_choice'] ?? '');
+        $selectedMainId = null;
+
+        if (preg_match('/^existing:(\d+)$/', $mainImageChoice, $matches)) {
+            $selectedMainId = (int)$matches[1];
+        } elseif (preg_match('/^new:(\d+)$/', $mainImageChoice, $matches)) {
+            $selectedMainId = $newImageIds[(int)$matches[1]] ?? null;
+        }
+
+        setListingMainImage($listingId, $selectedMainId);
 
         
         $pdo->prepare("DELETE FROM listing_equipment WHERE listing_id = ?")->execute([$listingId]);
