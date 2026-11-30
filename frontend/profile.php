@@ -34,6 +34,7 @@ $statement = $pdo->prepare("
     JOIN brands b ON cl.brand_id = b.id
     JOIN models m ON cl.model_id = m.id
     WHERE cl.seller_user_id = ?
+      AND cl.seller_company_id IS NULL
       AND cl.is_active = 1
     ORDER BY cl.created_at DESC
 ");
@@ -160,13 +161,13 @@ require __DIR__ . '/templates/header.php';
     <section class="mt-8 rounded-xl border border-primary/10 bg-surface p-6 shadow-sm sm:p-8">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <h2 class="text-xl font-bold text-content">Mine bilannoncer</h2>
-            <a class="text-sm font-semibold text-accent hover:underline" href="opret-annonce">Opret ny annonce</a>
+            <a class="text-sm font-semibold text-accent hover:underline" href="opret-annonce?seller=private">Opret ny annonce</a>
         </div>
 
         <?php if (empty($userListings)): ?>
             <div class="mt-6 rounded-lg border border-dashed border-primary/20 px-6 py-10 text-center">
                 <p class="font-medium text-content">Du har ingen bilannoncer endnu</p>
-                <a class="mt-2 inline-block text-sm font-semibold text-accent hover:underline" href="opret-annonce">Opret din første annonce</a>
+                <a class="mt-2 inline-block text-sm font-semibold text-accent hover:underline" href="opret-annonce?seller=private">Opret din første annonce</a>
             </div>
         <?php else: ?>
             <div class="mt-6 divide-y divide-primary/10 overflow-hidden rounded-xl border border-primary/10">

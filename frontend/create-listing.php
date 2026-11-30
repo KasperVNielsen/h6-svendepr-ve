@@ -9,6 +9,30 @@ if (!isLoggedIn()) {
     exit;
 }
 
+$userId = (int) $_SESSION['user_id'];
+$sellerType = (($_POST['seller_type'] ?? $_GET['seller'] ?? 'private') === 'company')
+    ? 'company'
+    : 'private';
+$companyId = $sellerType === 'company'
+    ? (int) ($_POST['company_id'] ?? $_GET['company_id'] ?? 0)
+    : null;
+$sellerLabel = 'Privatperson';
+
+if ($sellerType === 'company') {
+    $companySeller = findSeller($userId, $companyId);
+
+    if ($companySeller === null && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+        header('Location: ./min-virksomhed');
+        exit;
+    }
+
+    if ($companySeller !== null) {
+        $statement = $pdo->prepare('SELECT company_name FROM companies WHERE id = ? LIMIT 1');
+        $statement->execute([$companyId]);
+        $sellerLabel = (string) ($statement->fetchColumn() ?: 'Virksomhed');
+    }
+}
+
 $equipmentOptions = $pdo->query("SELECT id, name, category FROM equipment WHERE is_active = 1 ORDER BY category, name")
     ->fetchAll(PDO::FETCH_ASSOC);
 
@@ -30,7 +54,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
         $success = str_starts_with($result, 'Annonce oprettet!');
 
         if ($success && preg_match('/ID:\s*(\d+)/', $result, $matches)) {
-            header('Location: ./opret-annonce?created=' . (int) $matches[1]);
+            $redirect = './opret-annonce?created=' . (int) $matches[1] . '&seller=' . $sellerType;
+            if ($companyId !== null) {
+                $redirect .= '&company_id=' . $companyId;
+            }
+            header('Location: ' . $redirect);
             exit;
         }
 
@@ -64,6 +92,9 @@ require __DIR__ . '/templates/header.php';
         </a>
         <h1 class="mt-3 text-3xl font-bold text-content">Opret bilannonce</h1>
         <p class="mt-2 text-content/65">Slå bilen op via nummerplade eller stelnummer, kontrollér oplysningerne og udfyld resten.</p>
+        <p class="mt-4 inline-flex rounded-full bg-accent/10 px-4 py-2 text-sm font-semibold text-accent">
+            Du sælger som: <?= htmlspecialchars($sellerLabel) ?>
+        </p>
     </div>
 
     <?php if ($message !== null): ?>
@@ -101,6 +132,10 @@ require __DIR__ . '/templates/header.php';
     <form class="space-y-8" method="post" enctype="multipart/form-data" id="listing_form">
         <input type="hidden" name="action" value="create_listing">
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+        <input type="hidden" name="seller_type" value="<?= htmlspecialchars($sellerType) ?>">
+        <?php if ($companyId !== null): ?>
+            <input type="hidden" name="company_id" value="<?= $companyId ?>">
+        <?php endif; ?>
         <input type="hidden" name="brand_id" id="brand_id" value="<?= $old('brand_id') ?>">
         <input type="hidden" name="model_id" id="model_id" value="<?= $old('model_id') ?>">
         <input type="hidden" name="vehicle_lookup_complete" id="vehicle_lookup_complete" value="<?= $old('vehicle_lookup_complete') ?>">

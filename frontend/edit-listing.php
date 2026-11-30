@@ -63,20 +63,35 @@ if (!$listingId || $listingId < 1) {
     exit('Annoncen blev ikke fundet.');
 }
 
-// Load the listing and check ownership.
-$seller = findSeller((int) $_SESSION['user_id']);
+// Load the listing and check private or company ownership.
 $statement = $pdo->prepare('SELECT * FROM car_listings WHERE id = ?');
 $statement->execute([$listingId]);
 $listing = $statement->fetch(PDO::FETCH_ASSOC);
 
-$ownsAsUser = $listing && (int) $listing['seller_user_id'] === (int) $seller['user_id'];
-$ownsAsCompany = $listing
-    && $seller['company_id'] !== null
-    && (int) $listing['seller_company_id'] === (int) $seller['company_id'];
+$userId = (int) $_SESSION['user_id'];
+$ownsAsUser = $listing
+    && $listing['seller_company_id'] === null
+    && (int) $listing['seller_user_id'] === $userId;
+$companySeller = $listing && $listing['seller_company_id'] !== null
+    ? findSeller($userId, (int) $listing['seller_company_id'], 'can_edit_listings')
+    : null;
+$ownsAsCompany = $companySeller !== null;
 
 if (!$listing || (!$ownsAsUser && !$ownsAsCompany)) {
     http_response_code(404);
     exit('Annoncen blev ikke fundet.');
+}
+
+$sellerLabel = 'Privatperson';
+$backUrl = 'profil';
+$backLabel = 'Tilbage til min profil';
+
+if ($listing['seller_company_id'] !== null) {
+    $statement = $pdo->prepare('SELECT company_name FROM companies WHERE id = ? LIMIT 1');
+    $statement->execute([(int) $listing['seller_company_id']]);
+    $sellerLabel = (string) ($statement->fetchColumn() ?: 'Virksomhed');
+    $backUrl = 'min-virksomhed';
+    $backLabel = 'Tilbage til virksomheden';
 }
 
 // Load the options used in the form.
@@ -184,8 +199,9 @@ require __DIR__ . '/templates/header.php';
 <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 sm:py-12">
     <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-            <a class="text-sm font-semibold text-accent hover:underline" href="profil">&larr; Tilbage til min profil</a>
+            <a class="text-sm font-semibold text-accent hover:underline" href="<?= $backUrl ?>">&larr; <?= htmlspecialchars($backLabel) ?></a>
             <h1 class="mt-3 text-3xl font-bold text-content">Rediger bilannonce</h1>
+            <p class="mt-2 text-sm font-semibold text-accent">Sælges som: <?= htmlspecialchars($sellerLabel) ?></p>
         </div>
         <a class="inline-flex items-center justify-center rounded-lg border border-primary/15 px-4 py-2.5 font-semibold text-content hover:border-accent hover:text-accent"
            href="bil?id=<?= (int) $listingId ?>">Se annonce</a>
@@ -247,6 +263,11 @@ require __DIR__ . '/templates/header.php';
             <?php else: ?>
                 <p class="mt-3 text-sm text-content/60">Annoncen har ingen billeder endnu.</p>
             <?php endif; ?>
+
+            <button class="mt-6 hidden rounded-lg bg-accent px-4 py-2.5 font-semibold text-white transition hover:bg-accent/80"
+                    type="submit" id="save_image_changes">
+                Gem billedændringer
+            </button>
 
             <div class="mt-6 border-t border-primary/10 pt-6">
                 <label class="mb-2 block font-medium text-content" for="images">Tilføj nye billeder</label>
@@ -428,7 +449,15 @@ require __DIR__ . '/templates/header.php';
     const imagePreview = document.getElementById('image_preview');
     const imagePreviewWrapper = document.getElementById('image_preview_wrapper');
     const deleteImageCheckboxes = Array.from(document.querySelectorAll('.delete-image-checkbox'));
+    const editListingForm = document.getElementById('edit_listing_form');
+    const saveImageChangesButton = document.getElementById('save_image_changes');
     let imagePreviewUrls = [];
+
+    editListingForm.addEventListener('change', (event) => {
+        if (event.target.matches('input[name="main_image_choice"], .delete-image-checkbox, #images')) {
+            saveImageChangesButton.classList.remove('hidden');
+        }
+    });
 
     function filterModels(keepSelection = true) {
         const selectedModel = keepSelection ? modelSelect.value : '';

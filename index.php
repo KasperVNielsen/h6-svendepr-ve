@@ -5,7 +5,26 @@ $basePath = '';
 require_once __DIR__ . '/backend/listing.php';
 require_once __DIR__ . '/frontend/templates/listing-image.php';
 
-$cars = getListings();
+$search = mb_substr(trim((string) ($_GET['search'] ?? '')), 0, 100);
+$selectedFuelType = trim((string) ($_GET['fuel_type'] ?? ''));
+$requestedPage = max(1, (int) ($_GET['page'] ?? 1));
+$listingResult = searchListings($search, $selectedFuelType, $requestedPage, 12);
+$cars = $listingResult['listings'];
+$totalCars = $listingResult['total'];
+$currentPage = $listingResult['page'];
+$totalPages = $listingResult['total_pages'];
+
+$pageUrl = static function (int $page) use ($search, $selectedFuelType): string {
+    $query = ['page' => $page];
+    if ($search !== '') {
+        $query['search'] = $search;
+    }
+    if ($selectedFuelType !== '') {
+        $query['fuel_type'] = $selectedFuelType;
+    }
+
+    return './?' . http_build_query($query);
+};
 
 $fuelTypes = $pdo->query("
     SELECT DISTINCT fuel_type
@@ -26,25 +45,26 @@ require __DIR__ . '/frontend/templates/header.php';
             <h1 class="mt-2 max-w-2xl text-3xl font-bold sm:text-4xl">Find din næste bil</h1>
             <p class="mt-3 max-w-2xl text-white/70">Se et udvalg af brugte biler fra hele Danmark.</p>
 
-            <div class="mt-7 grid gap-3 rounded-xl bg-white p-3 shadow-lg sm:grid-cols-[1fr_180px_auto]">
+            <form class="mt-7 grid gap-3 rounded-xl bg-white p-3 shadow-lg sm:grid-cols-[1fr_180px_auto]" method="get" action="./">
                 <label class="sr-only" for="car-search">Søg efter bil</label>
                 <input class="min-w-0 rounded-lg border border-primary/15 px-4 py-3 text-content outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
-                       type="search" id="car-search" placeholder="Søg efter mærke eller model">
+                       type="search" id="car-search" name="search" maxlength="100"
+                       value="<?= htmlspecialchars($search) ?>" placeholder="Søg efter mærke eller model">
 
                 <label class="sr-only" for="fuel-filter">Brændstof</label>
                 <select class="rounded-lg border border-primary/15 px-4 py-3 text-content outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
-                        id="fuel-filter">
+                        id="fuel-filter" name="fuel_type">
                     <option value="">Alle drivmidler</option>
                     <?php foreach ($fuelTypes as $fuelType): ?>
-                        <option value="<?= htmlspecialchars($fuelType) ?>"><?= htmlspecialchars($fuelType) ?></option>
+                        <option value="<?= htmlspecialchars($fuelType) ?>"<?= $selectedFuelType === $fuelType ? ' selected' : '' ?>><?= htmlspecialchars($fuelType) ?></option>
                     <?php endforeach; ?>
                 </select>
 
                 <button class="rounded-lg bg-accent px-6 py-3 font-semibold text-white transition hover:bg-accent/80"
-                        type="button">
+                        type="submit">
                     Søg biler
                 </button>
-            </div>
+            </form>
         </div>
     </section>
 
@@ -54,13 +74,13 @@ require __DIR__ . '/frontend/templates/header.php';
                 <p class="text-sm font-semibold uppercase tracking-wider text-accent">Udvalgte biler</p>
                 <h2 class="mt-1 text-2xl font-bold text-content sm:text-3xl">Brugte biler til salg</h2>
             </div>
-            <p class="text-sm text-content/60"><?= count($cars) ?> biler fundet</p>
+            <p class="text-sm text-content/60"><?= $totalCars ?> <?= $totalCars === 1 ? 'bil fundet' : 'biler fundet' ?></p>
         </div>
 
         <?php if (empty($cars)): ?>
             <div class="rounded-xl border border-dashed border-primary/20 bg-surface px-6 py-12 text-center">
-                <p class="font-semibold text-content">Der er ingen biler til salg lige nu.</p>
-                <p class="mt-1 text-sm text-content/60">Kom tilbage senere og se nye annoncer.</p>
+                <p class="font-semibold text-content">Ingen biler matcher din søgning.</p>
+                <p class="mt-1 text-sm text-content/60">Prøv et andet mærke, en anden model eller et andet drivmiddel.</p>
             </div>
         <?php else: ?>
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
@@ -140,6 +160,32 @@ require __DIR__ . '/frontend/templates/header.php';
                 </article>
             <?php endforeach; ?>
         </div>
+        <?php endif; ?>
+
+        <?php if ($totalPages > 1): ?>
+            <?php
+            $firstPage = max(1, $currentPage - 2);
+            $lastPage = min($totalPages, $currentPage + 2);
+            ?>
+            <nav class="mt-10 flex flex-wrap items-center justify-center gap-2" aria-label="Sider med bilannoncer">
+                <?php if ($currentPage > 1): ?>
+                    <a class="rounded-lg border border-primary/15 px-4 py-2 text-sm font-semibold hover:border-accent hover:text-accent"
+                       href="<?= htmlspecialchars($pageUrl($currentPage - 1)) ?>">Forrige</a>
+                <?php endif; ?>
+
+                <?php for ($pageNumber = $firstPage; $pageNumber <= $lastPage; $pageNumber++): ?>
+                    <a class="rounded-lg px-4 py-2 text-sm font-semibold <?= $pageNumber === $currentPage ? 'bg-accent text-white' : 'border border-primary/15 hover:border-accent hover:text-accent' ?>"
+                       href="<?= htmlspecialchars($pageUrl($pageNumber)) ?>"
+                       <?= $pageNumber === $currentPage ? 'aria-current="page"' : '' ?>>
+                        <?= $pageNumber ?>
+                    </a>
+                <?php endfor; ?>
+
+                <?php if ($currentPage < $totalPages): ?>
+                    <a class="rounded-lg border border-primary/15 px-4 py-2 text-sm font-semibold hover:border-accent hover:text-accent"
+                       href="<?= htmlspecialchars($pageUrl($currentPage + 1)) ?>">Næste</a>
+                <?php endif; ?>
+            </nav>
         <?php endif; ?>
     </section>
 </main>
