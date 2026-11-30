@@ -13,8 +13,6 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     }
 }
 
-
-
 function getCompanyInfo(int $companyId)
 {
     global $pdo;
@@ -292,13 +290,13 @@ function deleteCompany() {
 
         // Soft delete all active company cars
         $stmt = $pdo->prepare("
-            UPDATE cars
+            UPDATE car_listing
             SET is_active = 0,
                 deleted_at = ?
             WHERE company_id = ?
             UPDATE car_listings
             SET is_active = 0,
-                deleted_at = NOW()
+                deleted_at = ?
             WHERE seller_company_id = ?
             AND deleted_at IS NULL
         ");
@@ -397,12 +395,9 @@ function reactivateCompany() {
             UPDATE car_listings
             SET is_active = 1,
                 deleted_at = NULL
-            WHERE company_id = ?
+            WHERE seller_company_id = ?
             AND deleted_at = ?
             AND is_active = 0
-            WHERE seller_company_id = ?
-              AND deleted_at = ?
-              AND is_active = 0
         ");
         $stmt->execute([$companyId, $deletedAt]);
 
