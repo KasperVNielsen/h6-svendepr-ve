@@ -228,7 +228,8 @@ require __DIR__ . '/templates/header.php';
                     <p class="mt-2 text-sm font-semibold text-accent"><?= $isOwner ? 'Ejer' : htmlspecialchars((string) ($company['position'] ?: 'Medarbejder')) ?></p>
                 </div>
                 <?php if ($canCreate): ?>
-                    <a class="rounded-lg bg-accent px-4 py-2.5 text-center font-semibold text-white" href="opret-annonce">Opret bilannonce</a>
+                    <a class="rounded-lg bg-accent px-4 py-2.5 text-center font-semibold text-white"
+                       href="opret-annonce?seller=company&amp;company_id=<?= (int) $company['id'] ?>">Opret bilannonce</a>
                 <?php endif; ?>
             </div>
 
