@@ -51,6 +51,7 @@ $userIsLoggedIn = isLoggedIn();
             </a>
 
             <?php if ($userIsLoggedIn): ?>
+                <!-- Desktop menu -->
                 <div class="hidden items-center gap-5 md:flex">
                     <a class="font-semibold text-white/80 transition hover:text-white"
                        href="opret-annonce?seller=private">
@@ -78,6 +79,7 @@ $userIsLoggedIn = isLoggedIn();
                     </form>
                 </div>
 
+                <!-- Mobile menu -->
                 <details class="relative md:hidden">
                     <summary class="flex cursor-pointer list-none items-center justify-center rounded-lg border border-white/20 p-2.5 text-white transition hover:bg-white/10"
                              aria-label="Åbn menu">
