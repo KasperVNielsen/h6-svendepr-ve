@@ -94,10 +94,10 @@ if (($plate !== '') === ($vin !== '')) {
     ]);
 }
 
-if ($plate !== '' && !preg_match('/^[A-Z]{2}\d{5}$/', $plate)) {
+if ($plate !== '' && !preg_match('/^[A-Z0-9]{2,9}$/', $plate)) {
     respond(400, [
         'success' => false,
-        'error' => 'Ugyldigt nummerpladeformat. Fx AB12345.',
+        'error' => 'Ugyldigt nummerpladeformat.',
     ]);
 }
 
