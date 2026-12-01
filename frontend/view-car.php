@@ -166,35 +166,74 @@ require __DIR__ . '/templates/header.php';
     <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div class="min-w-0 space-y-8">
             <?php if (!empty($car['images'])): ?>
-                <section>
-                    <div class="overflow-hidden rounded-xl bg-primary/5">
+                <section id="car_gallery">
+                    <div class="relative overflow-hidden rounded-xl bg-primary/5">
                         <picture>
-                            <?php if ($car['images'][0]['mobile'] !== null): ?>
-                                <source media="(max-width: 639px)" srcset="<?= htmlspecialchars($car['images'][0]['mobile']) ?>">
-                            <?php endif; ?>
+                            <source id="gallery_mobile_source"
+                                    media="(max-width: 639px)"
+                                    srcset="<?= htmlspecialchars($car['images'][0]['mobile'] ?? $car['images'][0]['desktop']) ?>">
                             <img class="aspect-[16/10] w-full object-cover"
+                                 id="gallery_main_image"
                                  src="<?= htmlspecialchars($car['images'][0]['desktop']) ?>"
                                  alt="<?= htmlspecialchars(trim($car['brand'] . ' ' . $car['model'] . ' ' . $car['title'])) ?>">
                         </picture>
+
+                        <?php if (count($car['images']) > 1): ?>
+                            <button class="absolute left-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white transition hover:bg-black/75"
+                                    type="button" id="gallery_previous" aria-label="Vis forrige billede">
+                                <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                                    <path d="m15 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" />
+                                </svg>
+                            </button>
+                            <button class="absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white transition hover:bg-black/75"
+                                    type="button" id="gallery_next" aria-label="Vis næste billede">
+                                <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+                                    <path d="m9 18 6-6-6-6" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" />
+                                </svg>
+                            </button>
+                            <span class="absolute bottom-3 right-3 rounded-full bg-black/60 px-3 py-1 text-sm font-semibold text-white"
+                                  id="gallery_counter">1 / <?= count($car['images']) ?></span>
+                        <?php endif; ?>
                     </div>
 
                     <?php if (count($car['images']) > 1): ?>
-                        <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                            <?php foreach (array_slice($car['images'], 1) as $imageIndex => $image): ?>
-                                <div class="overflow-hidden rounded-lg bg-primary/5">
+                        <?php
+                        $thumbnailImages = array_slice($car['images'], 1, 3, true);
+                        $hiddenImageCount = max(0, count($car['images']) - 4);
+                        ?>
+                        <div class="mt-3 grid grid-cols-3 gap-3">
+                            <?php foreach ($thumbnailImages as $imageIndex => $image): ?>
+                                <?php $isLastThumbnail = $imageIndex === array_key_last($thumbnailImages); ?>
+                                <button class="gallery_thumbnail relative overflow-hidden rounded-lg border-2 border-transparent bg-primary/5 transition hover:border-accent"
+                                        type="button"
+                                        data-gallery-index="<?= (int) $imageIndex ?>"
+                                        aria-label="Vis billede <?= (int) $imageIndex + 1 ?> af bilen">
                                     <picture>
                                         <?php if ($image['mobile'] !== null): ?>
                                             <source media="(max-width: 639px)" srcset="<?= htmlspecialchars($image['mobile']) ?>">
                                         <?php endif; ?>
                                         <img class="aspect-[4/3] h-full w-full object-cover"
                                              src="<?= htmlspecialchars($image['desktop']) ?>"
-                                             alt="Ekstra billede <?= $imageIndex + 2 ?> af bilen"
+                                             alt="Ekstra billede <?= $imageIndex + 1 ?> af bilen"
                                              loading="lazy">
                                     </picture>
-                                </div>
+                                    <?php if ($isLastThumbnail && $hiddenImageCount > 0): ?>
+                                        <span class="absolute inset-0 flex items-center justify-center bg-black/55 text-lg font-bold text-white sm:text-xl">
+                                            +<?= $hiddenImageCount ?> <?= $hiddenImageCount === 1 ? 'billede' : 'billeder' ?>
+                                        </span>
+                                    <?php endif; ?>
+                                </button>
                             <?php endforeach; ?>
                         </div>
                     <?php endif; ?>
+
+                    <script type="application/json" id="gallery_image_data"><?= json_encode(
+                        array_map(static fn(array $image): array => [
+                            'desktop' => $image['desktop'],
+                            'mobile' => $image['mobile'] ?? $image['desktop'],
+                        ], $car['images']),
+                        JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+                    ) ?></script>
                 </section>
             <?php endif; ?>
 
@@ -248,22 +287,53 @@ require __DIR__ . '/templates/header.php';
                 <h2 class="text-2xl font-bold text-content">Detaljer</h2>
                 <dl class="mt-6 grid gap-x-10 sm:grid-cols-2">
                     <?php
+                    // Only add optional information when the listing contains a value.
+                    $hasValue = static fn(string $field): bool =>
+                        isset($car[$field]) && $car[$field] !== '';
+
+                    $priceTypes = [
+                        'fast' => 'Fast pris',
+                        'forhandling' => 'Til forhandling',
+                    ];
+
                     $details = [
                         'Motor' => $car['engine_info'] ?: null,
                         'Ydelse' => implode(' / ', array_filter([
                             $car['horsepower'] ? $car['horsepower'] . ' hk' : null,
                             $car['torque'] ? $car['torque'] . ' Nm' : null,
                         ])),
+                        'Antal cylindre' => $hasValue('cylinders') ? $car['cylinders'] : null,
+                        'Brændstofforbrug' => $hasValue('fuel_consumption') ? $car['fuel_consumption'] . ' km/l' : null,
+                        'CO₂-udledning' => $hasValue('co2_emission') ? $car['co2_emission'] . ' g/km' : null,
+                        'Euronorm' => $hasValue('euro_norm') ? $car['euro_norm'] : null,
                         'Acceleration 0-100' => $car['acceleration'] ? $car['acceleration'] . ' sek.' : null,
                         'Tophastighed' => $car['top_speed'] ? $car['top_speed'] . ' km/t' : null,
                         'Gearkasse' => $car['gear_type'] ?: null,
+                        'Antal gear' => $hasValue('gear_count') ? $car['gear_count'] : null,
                         'Træk' => $car['drive_wheels'] ?: null,
                         'Periodisk afgift' => $car['periodic_tax'] ? number_format((float) $car['periodic_tax'], 0, ',', '.') . ' kr. / år' : null,
                         'Egenvægt' => $car['weight'] ? number_format((float) $car['weight'], 0, ',', '.') . ' kg' : null,
+                        'Nyttelast' => $hasValue('payload') ? number_format((float) $car['payload'], 0, ',', '.') . ' kg' : null,
+                        'Trækkapacitet' => $hasValue('towing_capacity') ? number_format((float) $car['towing_capacity'], 0, ',', '.') . ' kg' : null,
                         'Trækvægt med bremser' => $car['max_towing_brake'] ? number_format((float) $car['max_towing_brake'], 0, ',', '.') . ' kg' : null,
+                        'Længde' => $hasValue('length') ? number_format((float) $car['length'], 0, ',', '.') . ' mm' : null,
+                        'Bredde' => $hasValue('width') ? number_format((float) $car['width'], 0, ',', '.') . ' mm' : null,
+                        'Højde' => $hasValue('height') ? number_format((float) $car['height'], 0, ',', '.') . ' mm' : null,
+                        'Bagagerum' => $hasValue('trunk_size') ? number_format((float) $car['trunk_size'], 0, ',', '.') . ' liter' : null,
+                        'Tankkapacitet' => $hasValue('tank_capacity') ? number_format((float) $car['tank_capacity'], 0, ',', '.') . ' liter' : null,
                         'Antal døre' => $car['doors'] ?: null,
-                        'Farve' => trim(($car['color'] ?? '') . ' ' . strtolower((string) ($car['color_type'] ?? ''))),
+                        'ABS' => !empty($car['abs_brakes']) ? 'Ja' : null,
+                        'ESP' => !empty($car['esp']) ? 'Ja' : null,
+                        'Antal airbags' => $hasValue('airbags') ? $car['airbags'] : null,
+                        'Farve' => $hasValue('color')
+                            ? trim($car['color'] . ' ' . strtolower((string) ($car['color_type'] ?? '')))
+                            : null,
+                        'Kategori' => $hasValue('category') ? $car['category'] : null,
                         'Karrosseri' => $car['body_type'] ?: null,
+                        'Nypris' => $hasValue('new_price') ? number_format((float) $car['new_price'], 0, ',', '.') . ' kr.' : null,
+                        'Pristype' => $hasValue('price_type')
+                            ? ($priceTypes[$car['price_type']] ?? ucfirst((string) $car['price_type']))
+                            : null,
                     ];
                     $details = array_filter($details, static fn($value): bool => $value !== null && $value !== '');
                     ?>
@@ -392,5 +462,52 @@ require __DIR__ . '/templates/header.php';
         </aside>
     </div>
 </main>
+
+<?php if (count($car['images']) > 1): ?>
+    <script>
+        const galleryDataElement = document.getElementById('gallery_image_data');
+        const galleryImages = JSON.parse(galleryDataElement.textContent);
+        const mainImage = document.getElementById('gallery_main_image');
+        const mobileSource = document.getElementById('gallery_mobile_source');
+        const counter = document.getElementById('gallery_counter');
+        const thumbnails = document.querySelectorAll('.gallery_thumbnail');
+        const galleryCarName = <?= json_encode(
+            trim($car['brand'] . ' ' . $car['model']),
+            JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+        ) ?>;
+        let currentImageIndex = 0;
+
+        function showGalleryImage(index) {
+            currentImageIndex = (index + galleryImages.length) % galleryImages.length;
+            const selectedImage = galleryImages[currentImageIndex];
+
+            mainImage.src = selectedImage.desktop;
+            mobileSource.srcset = selectedImage.mobile;
+            mainImage.alt = `Billede ${currentImageIndex + 1} af ${galleryCarName}`;
+            counter.textContent = `${currentImageIndex + 1} / ${galleryImages.length}`;
+
+            thumbnails.forEach((thumbnail) => {
+                const isSelected = Number(thumbnail.dataset.galleryIndex) === currentImageIndex;
+                thumbnail.classList.toggle('border-accent', isSelected);
+                thumbnail.classList.toggle('border-transparent', !isSelected);
+                thumbnail.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+            });
+        }
+
+        thumbnails.forEach((thumbnail) => {
+            thumbnail.addEventListener('click', () => {
+                showGalleryImage(Number(thumbnail.dataset.galleryIndex));
+            });
+        });
+
+        document.getElementById('gallery_previous').addEventListener('click', () => {
+            showGalleryImage(currentImageIndex - 1);
+        });
+
+        document.getElementById('gallery_next').addEventListener('click', () => {
+            showGalleryImage(currentImageIndex + 1);
+        });
+    </script>
+<?php endif; ?>
 
 <?php require __DIR__ . '/templates/footer.php'; ?>
