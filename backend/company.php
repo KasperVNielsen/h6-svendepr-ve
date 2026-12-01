@@ -147,76 +147,127 @@ function createCompany() {
     }
 }
 
+
 function addEmployee() {
     global $pdo;
-    
-    isLoggedIn();;
-    
+
+    isLoggedIn();
+
     $ownerId = $_SESSION['user_id'];
-    
-    
+
     if (empty($_POST['employee_email']) || empty($_POST['company_id'])) {
         return "Email og firma skal angives";
     }
-    
+
     $employeeEmail = filter_var(trim($_POST['employee_email']), FILTER_SANITIZE_EMAIL);
-    $companyId = (int)$_POST['company_id'];
+    $companyId = (int) $_POST['company_id'];
     $position = htmlspecialchars(trim($_POST['position'] ?? 'Medarbejder'));
+
     $canCreate = isset($_POST['can_create']) ? 1 : 0;
     $canEdit = isset($_POST['can_edit']) ? 1 : 0;
     $canManage = isset($_POST['can_manage']) ? 1 : 0;
-    
-   
-    $checkOwner = $pdo->prepare("
-        SELECT id FROM companies 
-        WHERE id = ? AND owner_user_id = ?
-    ");
-    $checkOwner->execute([$companyId, $ownerId]);
-    
-    if ($checkOwner->rowCount() === 0) {
-        return "Du har ikke tilladelse til at tilføje medarbejdere til dette firma";
-    }
-    
-    // find the user via email
-    $findUser = $pdo->prepare("SELECT id FROM users WHERE email = ? AND is_active = 1");
-    $findUser->execute([$employeeEmail]);
-    
-    if ($findUser->rowCount() === 0) {
-        return "Bruger med denne email findes ikke";
-    }
-    
-    $employee = $findUser->fetch(PDO::FETCH_ASSOC);
-    $employeeId = $employee['id'];
-    
-    // check if the user is allready an employee on the company
-    $checkEmp = $pdo->prepare("
-        SELECT id FROM company_employees 
-        WHERE company_id = ? AND user_id = ?
-    ");
-    $checkEmp->execute([$companyId, $employeeId]);
-    
-    if ($checkEmp->rowCount() > 0) {
-        return "Brugeren er allerede ansat i firmaet";
-    }
-    
-    // check if the user inst an owner of a company
-    $checkOwnCompany = $pdo->prepare("
-        SELECT id FROM companies WHERE owner_user_id = ?
-    ");
-    $checkOwnCompany->execute([$employeeId]);
-    
-    if ($checkOwnCompany->rowCount() > 0) {
-        return "Brugeren ejer allerede et firma og kan ikke ansættes";
-    }
-    
+
     try {
+
+        // Check company ownership
+        $checkOwner = $pdo->prepare("
+            SELECT id FROM companies
+            WHERE id = ? AND owner_user_id = ?
+        ");
+
+        $checkOwner->execute([$companyId, $ownerId]);
+
+        if (!$checkOwner->fetchColumn()) {
+            return "Du har ikke tilladelse til at tilføje medarbejdere til dette firma";
+        }
+
+        // Find user via email
+        $findUser = $pdo->prepare("
+            SELECT id FROM users
+            WHERE email = ? AND is_active = 1
+        ");
+
+        $findUser->execute([$employeeEmail]);
+        $employee = $findUser->fetch(PDO::FETCH_ASSOC);
+
+        if (!$employee) {
+            return "Bruger med denne email findes ikke";
+        }
+
+        $employeeId = (int) $employee['id'];
+
+        // Check if user owns a company
+        $checkOwnCompany = $pdo->prepare("
+            SELECT id FROM companies
+            WHERE owner_user_id = ?
+        ");
+
+        $checkOwnCompany->execute([$employeeId]);
+
+        if ($checkOwnCompany->fetchColumn()) {
+            return "Brugeren ejer allerede et firma og kan ikke ansættes";
+        }
+
+        // Find existing employee record 
+        $checkEmp = $pdo->prepare("
+            SELECT id, is_active
+            FROM company_employees
+            WHERE company_id = ?
+            AND user_id = ?
+            LIMIT 1
+        ");
+
+        $checkEmp->execute([$companyId, $employeeId]);
+
+        $existingEmployee = $checkEmp->fetch(PDO::FETCH_ASSOC);
+
+        if ($existingEmployee) {
+
+            // Already active
+            if ((int) $existingEmployee['is_active'] === 1) {
+                return "Brugeren er allerede ansat i firmaet";
+            }
+
+            // Reactivate previously deleted employee
+            $stmt = $pdo->prepare("
+                UPDATE company_employees
+                SET is_active = 1,
+                    deleted_at = NULL,
+                    position = ?,
+                    can_create_listings = ?,
+                    can_edit_listings = ?,
+                    can_manage_transactions = ?
+                WHERE id = ?
+                AND company_id = ?
+                AND user_id = ?
+            ");
+
+            $stmt->execute([
+                $position,
+                $canCreate,
+                $canEdit,
+                $canManage,
+                $existingEmployee['id'],
+                $companyId,
+                $employeeId
+            ]);
+
+            return "Tidligere medarbejder er blevet genansat!";
+        }
+
+        // Insert new employee
         $stmt = $pdo->prepare("
             INSERT INTO company_employees (
-                company_id, user_id, position,
-                can_create_listings, can_edit_listings, can_manage_transactions
-            ) VALUES (?, ?, ?, ?, ?, ?)
+                company_id,
+                user_id,
+                position,
+                can_create_listings,
+                can_edit_listings,
+                can_manage_transactions,
+                is_active
+            ) VALUES (?, ?, ?, ?, ?, ?, 1)
         ");
-        
+
         $stmt->execute([
             $companyId,
             $employeeId,
@@ -225,13 +276,17 @@ function addEmployee() {
             $canEdit,
             $canManage
         ]);
-        
+
         return "Medarbejder tilføjet!";
-        
-    } catch (PDOException $e) {
-        return "Fejl: " . $e->getMessage();
+
+    } catch (Throwable $e) {
+
+        error_log('addEmployee: ' . $e->getMessage());
+
+        return "Der opstod en fejl. Prøv igen senere.";
     }
 }
+
 
 
 function deleteCompany() {

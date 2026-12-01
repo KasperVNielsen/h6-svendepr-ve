@@ -94,7 +94,7 @@ if (($plate !== '') === ($vin !== '')) {
     ]);
 }
 
-if ($plate !== '' && !preg_match('/^[A-Z0-9]{2,9}$/', $plate)) {
+if ($plate !== '' && !preg_match('/^[A-Z0-9]{1,9}$/', $plate)) {
     respond(400, [
         'success' => false,
         'error' => 'Ugyldigt nummerpladeformat.',
