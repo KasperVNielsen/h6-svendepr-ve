@@ -81,6 +81,11 @@ if ($requestMethod === 'POST') {
                 $success = in_array($result, ['Medarbejder opdateret!', 'Ingen ændringer foretaget'], true);
                 break;
 
+            case 'delete_employee':
+                $result = deleteEmployee();
+                $success = $result === 'Medarbejderen er fjernet fra firmaet!';
+                break;
+
             case 'edit_company':
                 $result = editCompany();
                 $success = in_array($result, ['Firmaoplysninger opdateret!', 'Ingen ændringer foretaget'], true);
@@ -120,7 +125,7 @@ if (!in_array($listingStatus, ['aktiv', 'solgt', 'alle'], true)) {
 
 if ($company !== null && !empty($company['is_active'])) {
     $statement = $pdo->prepare("
-        SELECT ce.user_id, ce.position, ce.can_create_listings, ce.can_edit_listings,
+        SELECT ce.id AS employee_record_id, ce.user_id, ce.position, ce.can_create_listings, ce.can_edit_listings,
                ce.can_manage_transactions, ce.is_active,
                u.first_name, u.last_name, u.email
         FROM company_employees ce
@@ -417,6 +422,15 @@ require __DIR__ . '/templates/header.php';
                                     <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="can_edit" value="1"<?= !empty($employee['can_edit_listings']) ? ' checked' : '' ?>> Rediger</label>
                                     <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="can_manage" value="1"<?= !empty($employee['can_manage_transactions']) ? ' checked' : '' ?>> Transaktioner</label>
                                     <button class="rounded-lg border border-accent px-4 py-2 text-sm font-semibold text-accent" type="submit">Gem</button>
+                                </form>
+                                <form class="mt-3" method="post"
+                                      onsubmit="return confirm('Er du sikker på, at medarbejderen skal fjernes fra virksomheden?');">
+                                    <input type="hidden" name="action" value="delete_employee">
+                                    <input type="hidden" name="company_id" value="<?= (int) $company['id'] ?>">
+                                    <input type="hidden" name="employee_id" value="<?= (int) $employee['employee_record_id'] ?>">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                    <button class="rounded-lg border border-danger px-4 py-2 text-sm font-semibold text-danger transition hover:bg-danger hover:text-white"
+                                            type="submit">Fjern medarbejder</button>
                                 </form>
                             <?php endif; ?>
                         </article>

@@ -112,7 +112,7 @@ require __DIR__ . '/templates/header.php';
 
     <section class="mb-8 rounded-xl border border-primary/10 bg-surface p-6 shadow-sm sm:p-8">
         <h2 class="text-xl font-bold text-content">Hent biloplysninger</h2>
-        <p class="mt-1 text-sm text-content/60">Skriv en nummerplade som AB12345 eller et stelnummer på 17 tegn.</p>
+        <p class="mt-1 text-sm text-content/60">Skriv en nummerplade som AB12345 eller et stelnummer på 2 tegn.</p>
 
         <div class="mt-5 flex flex-col gap-3 sm:flex-row">
             <div class="flex-1">
