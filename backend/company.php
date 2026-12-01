@@ -290,10 +290,6 @@ function deleteCompany() {
 
         // Soft delete all active company cars
         $stmt = $pdo->prepare("
-            UPDATE car_listing
-            SET is_active = 0,
-                deleted_at = ?
-            WHERE company_id = ?
             UPDATE car_listings
             SET is_active = 0,
                 deleted_at = ?
