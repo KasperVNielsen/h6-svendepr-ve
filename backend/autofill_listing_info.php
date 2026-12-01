@@ -1,6 +1,13 @@
 <?php
-// backend/api/vehicle-lookup.php
-// Returns only fields that can be used to autofill a vehicle listing.
+/**
+ * backend/vehicle_lookup.php
+ *
+ * CLI test for the listing autofill lookup.
+ *
+ * Usage:
+ *   php backend/vehicle_lookup.php AS87640
+ *   php backend/vehicle_lookup.php --vin 1HGBH41JXMN109186
+ */
 
 session_start();
 
