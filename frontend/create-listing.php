@@ -2,13 +2,16 @@
 $pageTitle = 'Opret bilannonce | Bil kassen';
 $basePath = '../';
 
+// Load listing functions and the database connection.
 require_once __DIR__ . '/../backend/listing.php';
 
+// Only logged-in users can create listings.
 if (!isLoggedIn()) {
     header('Location: ./login');
     exit;
 }
 
+// Choose whether the seller is private or a company.
 $userId = (int) $_SESSION['user_id'];
 $sellerType = (($_POST['seller_type'] ?? $_GET['seller'] ?? 'private') === 'company')
     ? 'company'
@@ -18,6 +21,7 @@ $companyId = $sellerType === 'company'
     : null;
 $sellerLabel = 'Privatperson';
 
+// Check access to the selected company.
 if ($sellerType === 'company') {
     $companySeller = findSeller($userId, $companyId);
 
@@ -26,6 +30,7 @@ if ($sellerType === 'company') {
         exit;
     }
 
+    // Show the company name in the form.
     if ($companySeller !== null) {
         $statement = $pdo->prepare('SELECT company_name FROM companies WHERE id = ? LIMIT 1');
         $statement->execute([$companyId]);
@@ -33,14 +38,18 @@ if ($sellerType === 'company') {
     }
 }
 
+// Load the available equipment choices.
 $equipmentOptions = $pdo->query("SELECT id, name, category FROM equipment WHERE is_active = 1 ORDER BY category, name")
     ->fetchAll(PDO::FETCH_ASSOC);
 
+// Create or reuse the session's CSRF token.
 $csrfToken = $_SESSION['csrf_token'] ?? bin2hex(random_bytes(32));
 $_SESSION['csrf_token'] = $csrfToken;
 $message = null;
 
+// Handle the submitted listing form.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'create_listing') {
+    // Reject requests with an invalid CSRF token.
     if (!isset($_POST['csrf_token']) || !hash_equals($csrfToken, $_POST['csrf_token'])) {
         $message = ['success' => false, 'text' => 'Formularen er udløbet. Prøv igen.'];
     } elseif (
@@ -48,11 +57,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
         || empty($_POST['brand_name'])
         || empty($_POST['model_name'])
     ) {
+        // Require a valid vehicle lookup first.
         $message = ['success' => false, 'text' => 'Hent først bilen via nummerplade eller stelnummer.'];
     } else {
+        // Send the validated form to the backend.
         $result = createListing();
         $success = str_starts_with($result, 'Annonce oprettet!');
 
+        // Redirect after a successful creation.
         if ($success && preg_match('/ID:\s*(\d+)/', $result, $matches)) {
             $redirect = './opret-annonce?created=' . (int) $matches[1] . '&seller=' . $sellerType;
             if ($companyId !== null) {
@@ -66,6 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'creat
     }
 }
 
+// Show success after the redirect.
 if (isset($_GET['created']) && ctype_digit((string) $_GET['created'])) {
     $listingId = (int) $_GET['created'];
     $message = [
@@ -74,10 +87,15 @@ if (isset($_GET['created']) && ctype_digit((string) $_GET['created'])) {
     ];
 }
 
+// Restore and escape submitted form values.
 $old = static fn(string $field, string $default = ''): string =>
     htmlspecialchars((string) ($_POST[$field] ?? $default));
+
+// Restore the selected option after an error.
 $selected = static fn(string $field, string $value): string =>
     isset($_POST[$field]) && (string) $_POST[$field] === $value ? ' selected' : '';
+
+// Restore selected equipment after an error.
 $postedEquipment = is_array($_POST['equipment'] ?? null)
     ? array_map('strval', $_POST['equipment'])
     : [];
@@ -112,7 +130,7 @@ require __DIR__ . '/templates/header.php';
 
     <section class="mb-8 rounded-xl border border-primary/10 bg-surface p-6 shadow-sm sm:p-8">
         <h2 class="text-xl font-bold text-content">Hent biloplysninger</h2>
-        <p class="mt-1 text-sm text-content/60">Skriv en nummerplade som AB12345 eller et stelnummer på 2 tegn.</p>
+        <p class="mt-1 text-sm text-content/60">Skriv en nummerplade på 1–9 bogstaver/tal eller et stelnummer på 17 tegn.</p>
 
         <div class="mt-5 flex flex-col gap-3 sm:flex-row">
             <div class="flex-1">
@@ -131,11 +149,14 @@ require __DIR__ . '/templates/header.php';
 
     <form class="space-y-8" method="post" enctype="multipart/form-data" id="listing_form">
         <input type="hidden" name="action" value="create_listing">
+        
         <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
         <input type="hidden" name="seller_type" value="<?= htmlspecialchars($sellerType) ?>">
+
         <?php if ($companyId !== null): ?>
             <input type="hidden" name="company_id" value="<?= $companyId ?>">
         <?php endif; ?>
+
         <input type="hidden" name="brand_id" id="brand_id" value="<?= $old('brand_id') ?>">
         <input type="hidden" name="model_id" id="model_id" value="<?= $old('model_id') ?>">
         <input type="hidden" name="vehicle_lookup_complete" id="vehicle_lookup_complete" value="<?= $old('vehicle_lookup_complete') ?>">
@@ -224,6 +245,7 @@ require __DIR__ . '/templates/header.php';
             <h2 class="text-xl font-bold text-content">Motor og køreegenskaber</h2>
             <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 <?php
+                // Define repeated numeric engine fields.
                 $numberFields = [
                     'horsepower' => ['Hestekræfter', '1'],
                     'torque' => ['Moment (Nm)', '1'],
@@ -278,6 +300,7 @@ require __DIR__ . '/templates/header.php';
             <h2 class="text-xl font-bold text-content">Mål, vægt og udseende</h2>
             <div class="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 <?php
+                // Define repeated size and weight fields.
                 $dimensionFields = [
                     'weight' => 'Egenvægt (kg)',
                     'payload' => 'Nyttelast (kg)',
@@ -376,6 +399,7 @@ require __DIR__ . '/templates/header.php';
 </main>
 
 <script>
+    // Find elements used by the lookup and preview.
     const lookupButton = document.getElementById('lookup_vehicle');
     const lookupInput = document.getElementById('vehicle_lookup');
     const lookupMessage = document.getElementById('lookup_message');
@@ -392,11 +416,13 @@ require __DIR__ . '/templates/header.php';
     const imagePreviewWrapper = document.getElementById('image_preview_wrapper');
     let imagePreviewUrls = [];
 
+    // Show a result below the lookup field.
     function showLookupMessage(text, success = false) {
         lookupMessage.textContent = text;
         lookupMessage.className = `mt-3 text-sm ${success ? 'text-success' : 'text-danger'}`;
     }
 
+    // Clear data from an earlier vehicle lookup.
     function clearVehicleIdentity() {
         brandIdInput.value = '';
         modelIdInput.value = '';
@@ -407,12 +433,14 @@ require __DIR__ . '/templates/header.php';
         lookupValueInput.value = '';
     }
 
+    // Remove previews and their temporary URLs.
     function clearImagePreviews() {
         imagePreviewUrls.forEach((url) => URL.revokeObjectURL(url));
         imagePreviewUrls = [];
         imagePreview.replaceChildren();
     }
 
+    // Preview images and select the main image.
     imageInput.addEventListener('change', () => {
         clearImagePreviews();
 
@@ -466,20 +494,24 @@ require __DIR__ . '/templates/header.php';
         });
     });
 
+    // Release temporary URLs before leaving.
     window.addEventListener('beforeunload', clearImagePreviews);
 
+    // A changed identifier requires a new lookup.
     lookupInput.addEventListener('input', clearVehicleIdentity);
 
+    // Fetch vehicle data by plate or VIN.
     lookupButton.addEventListener('click', async () => {
         const identifier = lookupInput.value.toUpperCase().replace(/\s+/g, '');
-        const isPlate = /^[A-Z]{2}\d{5}$/.test(identifier);
         const isVin = /^[A-HJ-NPR-Z0-9]{17}$/.test(identifier);
+        const isPlate = !isVin && /^[A-Z0-9]{1,9}$/.test(identifier);
 
         if (!isPlate && !isVin) {
-            showLookupMessage('Skriv en gyldig nummerplade eller et stelnummer på 17 tegn.');
+            showLookupMessage('Nummerpladen skal være 1–9 bogstaver/tal, eller stelnummeret skal være 17 tegn.');
             return;
         }
 
+        // Reset the old result while loading.
         clearVehicleIdentity();
         lookupButton.disabled = true;
         lookupButton.textContent = 'Henter…';
@@ -487,6 +519,7 @@ require __DIR__ . '/templates/header.php';
         lookupMessage.textContent = 'Henter oplysninger fra Synsbasen…';
 
         try {
+            // Select the correct API parameter.
             const parameter = isPlate ? 'plate' : 'vin';
             const url = `api/bilopslag?${parameter}=${encodeURIComponent(identifier)}`;
             const response = await fetch(url, {headers: {'Accept': 'application/json'}});
@@ -505,10 +538,12 @@ require __DIR__ . '/templates/header.php';
             const brandName = data.brand_name || result.brand_name || '';
             const modelName = data.model_name || result.model_name || '';
 
+            // Require brand and model from the API.
             if (!data.brand_id || !brandName || !modelName) {
                 throw new Error('Backend mangler at returnere bilens mærke og model.');
             }
 
+            // Fill matching fields with API data.
             Object.entries(data).forEach(([field, value]) => {
                 if (value === null || value === '' || ['brand_id', 'model_id', 'brand_name', 'model_name'].includes(field)) {
                     return;
@@ -524,6 +559,7 @@ require __DIR__ . '/templates/header.php';
                 }
             });
 
+            // Save the verified vehicle identity.
             brandIdInput.value = data.brand_id;
             modelIdInput.value = data.model_id || '0';
             brandNameInput.value = brandName;
@@ -537,6 +573,7 @@ require __DIR__ . '/templates/header.php';
                 : 'Biloplysningerne er hentet. Modellen oprettes, når annoncen gemmes.';
             showLookupMessage(message, true);
         } catch (error) {
+            // Clear invalid data and show the error.
             clearVehicleIdentity();
             showLookupMessage(error.message || 'Biloplysningerne kunne ikke hentes.');
         } finally {
@@ -545,6 +582,7 @@ require __DIR__ . '/templates/header.php';
         }
     });
 
+    // Stop submission until lookup is complete.
     listingForm.addEventListener('submit', (event) => {
         if (lookupCompleteInput.value !== '1' || !brandNameInput.value || !modelNameInput.value) {
             event.preventDefault();

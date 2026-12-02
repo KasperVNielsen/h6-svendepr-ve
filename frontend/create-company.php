@@ -2,8 +2,6 @@
 $pageTitle = 'Opret firma | Bil kassen';
 $basePath = '../';
 
-// company.php handles POST requests when it is included. Temporarily expose this
-// request as GET so this page can validate CSRF before calling createCompany().
 $requestMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $_SERVER['REQUEST_METHOD'] = 'GET';
 ob_start();
