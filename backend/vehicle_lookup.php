@@ -1,13 +1,12 @@
 
 <?php
 /**
- * php backend/vehicle-lookup.php AS87640
+ * php backend/vehicle_lookup.php AS87640
  *
- * php backend/vehicle-lookup.php VF7X1REVF72378327
+ * php backend/vehicle_lookup.php VF7X1REVF72378327
  *
- * php backend/vehicle-lookup.php AS87640 VF7X1REVF72378327
- * 
- * php backend/vehicle-lookup.php AS87640 --save
+ * php backend/vehicle_lookup.php AS87640 VF7X1REVF72378327
+ 
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -15,6 +14,8 @@ if (PHP_SAPI !== 'cli') {
     exit("This test must be run from the command line.\n");
 }
 
+// Load the database connection. The included file is expected to provide
+// the PDO connection variable $pdo.
 require_once __DIR__ . '/db.php';
 
 $expansions = [
@@ -32,6 +33,8 @@ $expansions = [
 $testsPassed = 0;
 $testsFailed = 0;
 
+// Print data as readable JSON. The flags preserve Danish characters and
+// slashes, format the output across multiple lines, and replace invalid UTF-8.
 function printJson($data): void
 {
     echo json_encode(
@@ -43,6 +46,8 @@ function printJson($data): void
     ) . "\n";
 }
 
+// Print a consistent heading so the different parts of the terminal output
+// are easy to distinguish.
 function printSection(string $title): void
 {
     echo "\n";
@@ -51,25 +56,22 @@ function printSection(string $title): void
     echo str_repeat('=', 80) . "\n";
 }
 
+// Return true when an API value contains something useful. Null, an empty
+// string, and an empty array are treated as unavailable.
 function isAvailable($value): bool
 {
     return $value !== null &&
         $value !== '' &&
         $value !== [];
 }
-
+// Start the test report and show when this lookup was run.
 printSection('SYNSBASEN COMPLETE VEHICLE LOOKUP TEST');
 
 echo "Date: " . date('Y-m-d H:i:s') . "\n";
 
+// $argv contains the command-line arguments. The script name is at index 0,
+// so array_slice() keeps only the arguments supplied by the user.
 $arguments = array_slice($argv, 1);
-
-$saveResponse = in_array('--save', $arguments, true);
-
-$arguments = array_values(array_filter(
-    $arguments,
-    fn($arg) => $arg !== '--save'
-));
 
 $plate = strtoupper(trim($arguments[0] ?? ''));
 $vin = strtoupper(trim($arguments[1] ?? ''));
@@ -88,13 +90,11 @@ if ($plate === '' && $vin === '') {
     exit(
         "\nUsage:\n\n" .
         "Registration:\n" .
-        "php test-vehicle-lookup.php AS87640\n\n" .
+        "php backend/vehicle_lookup.php AS87640\n\n" .
         "VIN:\n" .
-        "php test-vehicle-lookup.php VF7X1REVF72378327\n\n" .
+        "php backend/vehicle_lookup.php VF7X1REVF72378327\n\n" .
         "Both:\n" .
-        "php test-vehicle-lookup.php AS87640 VF7X1REVF72378327\n\n" .
-        "Save JSON:\n" .
-        "php test-vehicle-lookup.php AS87640 --save\n\n"
+        "php backend/vehicle_lookup.php AS87640 VF7X1REVF72378327\n"
     );
 }
 
@@ -122,8 +122,7 @@ function runVehicleTest(
     string $type,
     string $identifier,
     string $token,
-    array $expansions,
-    bool $saveResponse
+    array $expansions
 ): void {
 
     global $testsPassed, $testsFailed;
@@ -358,46 +357,6 @@ function runVehicleTest(
 
     printJson($json);
 
-    if ($saveResponse) {
-
-        $directory = __DIR__ . '/responses';
-
-        if (
-            !is_dir($directory) &&
-            !mkdir($directory, 0750, true) &&
-            !is_dir($directory)
-        ) {
-            echo "\n[FAIL] Could not create response directory.\n";
-        } else {
-
-            $filename = $type . '_'
-                . preg_replace('/[^A-Z0-9]/', '', $identifier)
-                . '_'
-                . date('Ymd_His')
-                . '.json';
-
-            $filepath = $directory . '/' . $filename;
-
-            $saved = file_put_contents(
-                $filepath,
-                json_encode(
-                    $json,
-                    JSON_PRETTY_PRINT |
-                    JSON_UNESCAPED_UNICODE |
-                    JSON_UNESCAPED_SLASHES
-                ),
-                LOCK_EX
-            );
-
-            if ($saved !== false) {
-                echo "\n[PASS] Response saved to:\n";
-                echo $filepath . "\n";
-            } else {
-                echo "\n[FAIL] Could not save response.\n";
-            }
-        }
-    }
-
     printSection('VALIDATION');
 
     $requiredFields = [
@@ -456,7 +415,6 @@ if ($plate !== '') {
             $plate,
             $token,
             $expansions,
-            $saveResponse
         );
     }
 }
@@ -476,7 +434,6 @@ if ($vin !== '') {
             $vin,
             $token,
             $expansions,
-            $saveResponse
         );
     }
 }
